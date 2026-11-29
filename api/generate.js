@@ -1,6 +1,14 @@
 // api/generate.js
 // Flâneur backend — generates a neighborhood's musical identity via Claude.
 // The Anthropic API key lives ONLY here (Vercel env var), never in the iOS app.
+//
+// Cost control: only neighborhoods in the app's catalog (_hoods.js) are generated, and
+// GET responses are cached by Vercel's CDN for a year — each neighborhood is generated
+// about once for everyone, not once per install. POST stays for older app builds.
+
+import { HOODS } from "./_hoods.js";
+
+const CACHE_FOREVER = "public, max-age=86400, s-maxage=31536000, stale-while-revalidate=31536000";
 
 const AFFECTIVE_TAGS = [
   "calm", "melancholic", "dreamy", "romantic", "energetic", "uplifting",
@@ -54,9 +62,11 @@ function validate(data) {
 // ---- Handler -------------------------------------------------------------
 
 export default async function handler(req, res) {
-  if (req.method !== "POST") {
+  if (req.method !== "POST" && req.method !== "GET") {
     return res.status(405).json({ error: "Method not allowed" });
   }
+  // Errors are never cached; only a validated identity gets CACHE_FOREVER.
+  res.setHeader("Cache-Control", "no-store");
 
   // Simple shared-secret gate so randoms can't burn your Claude quota.
   const appKey = req.headers["x-flaneur-key"];
@@ -64,10 +74,16 @@ export default async function handler(req, res) {
     return res.status(401).json({ error: "Unauthorized" });
   }
 
-  const { neighborhood, city, lat, lon } = req.body || {};
+  const params = req.method === "GET" ? (req.query || {}) : (req.body || {});
+  const { neighborhood, city } = params;
   if (!neighborhood || !city) {
     return res.status(400).json({ error: "neighborhood and city are required" });
   }
+  const anchor = HOODS[`${city}/${neighborhood}`];
+  if (!anchor) {
+    return res.status(404).json({ error: "Unknown neighborhood" });
+  }
+  const [lon, lat] = anchor;
 
   try {
     const anthropicRes = await fetch("https://api.anthropic.com/v1/messages", {
@@ -111,7 +127,7 @@ export default async function handler(req, res) {
       return res.status(502).json({ error: "Validation failed", details: errs, data });
     }
 
-    // Attach identity + a cache hint
+    if (req.method === "GET") res.setHeader("Cache-Control", CACHE_FOREVER);
     return res.status(200).json({
       neighborhood,
       city,
