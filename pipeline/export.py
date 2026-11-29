@@ -60,6 +60,8 @@ def candidate(c):
     return {
         "artist": c["artist"], "title": c["title"],
         "isrc": c.get("isrc"), "spotifyId": c.get("spotifyId"),
+        # US-storefront ID: US listeners play it with no lookup; others resolve by ISRC.
+        "appleMusicId": c.get("appleMusicId"),
         "scores": {"history": c["history"], "atmosphere": c["atmosphere"],
                    "people": c["people"], "memory": c["memory"]},
         "arousal": c["arousal"],
@@ -79,7 +81,7 @@ def main():
         if not any("spotifyMatch" in c for c in p["candidates"]):
             problems.append(f"{p['name']}: no Spotify matching yet (run spotify_ids.py)")
             continue
-        cands = [candidate(c) for c in p["candidates"] if c.get("spotifyId") or c.get("isrc")]
+        cands = [candidate(c) for c in p["candidates"] if c.get("spotifyId") or c.get("isrc") or c.get("appleMusicId")]
         if len(cands) < 25:
             problems.append(f"{p['name']}: only {len(cands)} playable candidates (< 25)")
         ident = ids.get(p["id"])
